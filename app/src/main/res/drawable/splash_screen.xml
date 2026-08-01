@@ -7,10 +7,7 @@
       <solid android:color="@color/color_primary" />
     </shape>
   </item>
-  <item>
-    <bitmap
-        android:antialias="true"
-        android:gravity="center"
-        android:src="@drawable/splash_screen_logo" />
-  </item>
+  <item
+      android:drawable="@drawable/splash_screen_logo"
+      android:gravity="center" />
 </layer-list>
