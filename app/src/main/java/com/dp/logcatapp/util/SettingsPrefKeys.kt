@@ -18,6 +18,7 @@ object SettingsPrefKeys {
 
     const val KEY_THEME = "pref_key_appearance_color"
     const val KEY_DYNAMIC_COLOR = "pref_key_appearance_dynamic_color"
+    const val KEY_TOOLBAR_ACTIONS = "pref_key_appearance_toolbar_actions"
 
     object Theme {
 
@@ -30,6 +31,7 @@ object SettingsPrefKeys {
 
       const val THEME = Theme.AUTO
       const val DYNAMIC_COLOR = true
+      const val TOOLBAR_ACTIONS = "search,pause_resume,record"
     }
   }
 

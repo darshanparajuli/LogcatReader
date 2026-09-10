@@ -8,3 +8,4 @@
 /.idea
 keystore.properties
 /.kotlin
+.kiro/
