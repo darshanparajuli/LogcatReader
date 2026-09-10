@@ -20,6 +20,9 @@
   <string name="pref_theme_title">Theme</string>
   <string name="pref_theme_black_theme">Super Dark Theme</string>
   <string name="pref_appearance_toolbar_actions_title">Toolbar actions</string>
+  <!-- The "4" here is coupled to LogcatToolbarAction.MAX_PINNED. If the cap changes,
+       update this string too so the hint and the enforced limit never diverge. -->
+  <string name="pref_appearance_toolbar_actions_desc">Pin up to 4 actions to the toolbar</string>
   <string name="cannot_pin_more_than_4_actions">Cannot pin more than 4 actions</string>
   <string name="exit">Exit</string>
   <string name="search">Search</string>

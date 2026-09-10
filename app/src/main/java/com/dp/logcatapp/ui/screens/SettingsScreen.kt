@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -515,7 +516,14 @@ private fun ToolbarActions(
       Text(stringResource(R.string.pref_appearance_toolbar_actions_title))
     },
     supportingContent = {
-      Text(summary)
+      Column {
+        Text(summary)
+        Text(
+          text = stringResource(R.string.pref_appearance_toolbar_actions_desc),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     },
   )
 
