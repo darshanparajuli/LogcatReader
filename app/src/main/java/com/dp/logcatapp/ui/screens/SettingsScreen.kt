@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Memory
@@ -225,6 +226,14 @@ fun SettingsScreen(
                 ),
             )
             PreferenceType.DynamicColor -> DynamicColor(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.ToolbarActions -> ToolbarActions(
               modifier = Modifier
                 .windowInsetsPadding(
                   WindowInsets.safeDrawing.only(
@@ -475,6 +484,59 @@ private fun DynamicColor(
       )
     }
   )
+}
+
+@Composable
+private fun ToolbarActions(
+  modifier: Modifier = Modifier,
+) {
+  var preference by rememberStringSharedPreference(
+    key = SettingsPrefKeys.Appearance.KEY_TOOLBAR_ACTIONS,
+    default = SettingsPrefKeys.Appearance.Default.TOOLBAR_ACTIONS,
+  )
+  val context = LocalContext.current
+  val entries = LogcatToolbarAction.entries
+  var showDialog by rememberSaveable { mutableStateOf(false) }
+
+  val pinned = parseToolbarActions(preference)
+  val entryLabels = entries.map { stringResource(it.labelRes) }
+  val summary = pinned.joinToString(", ") { entryLabels[entries.indexOf(it)] }
+
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable {
+        showDialog = true
+      },
+    leadingContent = {
+      Icon(Icons.Default.Dashboard, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_appearance_toolbar_actions_title))
+    },
+    supportingContent = {
+      Text(summary)
+    },
+  )
+
+  if (showDialog) {
+    MultiSelectDialog(
+      title = stringResource(R.string.pref_appearance_toolbar_actions_title),
+      initialSelected = pinned.map { entries.indexOf(it) }.toSet(),
+      options = entryLabels,
+      onDismiss = {
+        showDialog = false
+      },
+      onClickOk = { selectedIndices ->
+        if (selectedIndices.size > LogcatToolbarAction.MAX_PINNED) {
+          context.showToast(context.getString(R.string.cannot_pin_more_than_4_actions))
+        } else {
+          showDialog = false
+          preference = serializeToolbarActions(selectedIndices.sorted().map { entries[it] })
+        }
+      },
+    )
+  }
 }
 
 @Composable
@@ -915,6 +977,7 @@ private val settingRows = listOfNotNull(
   if (isDynamicThemeAvailable()) {
     PreferenceRow(PreferenceType.DynamicColor)
   } else null,
+  PreferenceRow(PreferenceType.ToolbarActions),
   SectionDivider,
   SectionName(R.string.logcat),
   PreferenceRow(PreferenceType.PollInterval),
@@ -934,6 +997,7 @@ private enum class PreferenceType {
   FilterOnSearch,
   Theme,
   DynamicColor,
+  ToolbarActions,
   PollInterval,
   Buffers,
   MaxLogs,

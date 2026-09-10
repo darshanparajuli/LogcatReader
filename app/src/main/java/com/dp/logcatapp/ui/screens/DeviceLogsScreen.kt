@@ -161,6 +161,7 @@ import com.dp.logcatapp.util.rememberAppInfoByUidMap
 import com.dp.logcatapp.util.rememberBooleanSharedPreference
 import com.dp.logcatapp.util.rememberIntSharedPreference
 import com.dp.logcatapp.util.rememberStringSetSharedPreference
+import com.dp.logcatapp.util.rememberStringSharedPreference
 import com.dp.logcatapp.util.showToast
 import com.dp.logcatapp.util.toRegexOrNull
 import com.dp.logger.Logger
@@ -575,14 +576,11 @@ fun DeviceLogsScreen(
             withContext(Dispatchers.Default) { logcatSession.clearLogs() }
             restartLogCollectionTrigger.send(Unit)
           }
-          showDropDownMenu = false
         },
         onClickFilter = {
-          showDropDownMenu = false
           onShowFiltersScreen(null)
         },
         onClickDisplayOptions = {
-          showDropDownMenu = false
           showDisplayOptions = true
         },
         onClickSave = {
@@ -594,11 +592,9 @@ fun DeviceLogsScreen(
                 is SaveResult.Failure -> {
                   context.showToast(saveFailedMessage)
                   saveLogsInProgress = false
-                  showDropDownMenu = false
                 }
                 is SaveResult.Success -> {
                   saveLogsInProgress = false
-                  showDropDownMenu = false
                   viewModel.savedLogsSheetState = SavedLogsBottomSheetState.Show(
                     fileName = result.fileName,
                     uri = result.uri,
@@ -610,17 +606,14 @@ fun DeviceLogsScreen(
           }
         },
         onClickSavedLogs = {
-          showDropDownMenu = false
           onShowSavedLogsScreen()
         },
         onClickRestartLogcat = {
-          showDropDownMenu = false
           if (viewModel.restartLogcatSession()) {
             logcatSessionStatus = LogcatSessionStatusType.Starting
           }
         },
         onClickSettings = {
-          showDropDownMenu = false
           onShowSettingsScreen()
         },
       )
@@ -1303,6 +1296,25 @@ private fun SavedLogsBottomSheet(
   }
 }
 
+/**
+ * Bundles everything the [AppBar] needs to render a single customizable toolbar action in either
+ * location (pinned icon button or overflow menu row). It pairs the action identity with its
+ * resolved presentation and behavior.
+ *
+ * - [label] is a pre-resolved [String] (not a `@StringRes`) because some actions flip their label
+ *   based on state (e.g. PauseResume flips between pause/resume on `isPaused`).
+ * - [icon] is a `@Composable` slot (not an `ImageVector`) because some actions have state-dependent
+ *   icons (PauseResume, Record) or render a progress indicator instead of an icon (Save, Record).
+ * - [enabled] carries the existing per-action enablement rules unchanged.
+ */
+private data class ToolbarActionSpec(
+  val action: LogcatToolbarAction,
+  val label: String,
+  val enabled: Boolean,
+  val icon: @Composable () -> Unit,
+  val onClick: () -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppBar(
@@ -1373,64 +1385,42 @@ private fun AppBar(
       titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ),
     actions = {
-      Row(
-        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
-      ) {
-        WithTooltip(
-          text = stringResource(R.string.search)
-        ) {
-          IconButton(
-            onClick = onClickSearch,
-            enabled = searchEnabled,
-            colors = IconButtonDefaults.iconButtonColors(
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
-          ) {
-            Icon(Icons.Default.Search, contentDescription = null)
-          }
-        }
-        WithTooltip(
-          text = if (isPaused) {
+      // Build a spec (data + resolved presentation + behavior) for every customizable action,
+      // then render the pinned specs as icon buttons and the rest as overflow menu rows.
+      val specsByAction: Map<LogcatToolbarAction, ToolbarActionSpec> = mapOf(
+        LogcatToolbarAction.Search to ToolbarActionSpec(
+          action = LogcatToolbarAction.Search,
+          label = stringResource(R.string.search),
+          enabled = searchEnabled,
+          icon = { Icon(Icons.Default.Search, contentDescription = null) },
+          onClick = onClickSearch,
+        ),
+        LogcatToolbarAction.PauseResume to ToolbarActionSpec(
+          action = LogcatToolbarAction.PauseResume,
+          label = if (isPaused) {
             stringResource(R.string.resume)
           } else {
             stringResource(R.string.pause)
-          }
-        ) {
-          IconButton(
-            onClick = onClickPause,
-            enabled = pauseEnabled,
-            colors = IconButtonDefaults.iconButtonColors(
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
-          ) {
+          },
+          enabled = pauseEnabled,
+          icon = {
             if (isPaused) {
               Icon(Icons.Default.PlayArrow, contentDescription = null)
             } else {
               Icon(Icons.Default.Pause, contentDescription = null)
             }
-          }
-        }
-
-        WithTooltip(
-          text = when (recordStatus) {
-            RecordStatus.Idle -> {
-              stringResource(R.string.start_recording)
-            }
-            RecordStatus.RecordingInProgress -> {
-              stringResource(R.string.stop_recording)
-            }
-            RecordStatus.SaveRecordedLogs -> {
-              stringResource(R.string.saving_recorded_logs)
-            }
-          }
-        ) {
-          IconButton(
-            onClick = onClickRecord,
-            enabled = recordEnabled,
-            colors = IconButtonDefaults.iconButtonColors(
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
-          ) {
+          },
+          onClick = onClickPause,
+        ),
+        LogcatToolbarAction.Record to ToolbarActionSpec(
+          action = LogcatToolbarAction.Record,
+          label = when (recordStatus) {
+            RecordStatus.Idle -> stringResource(R.string.start_recording)
+            RecordStatus.RecordingInProgress -> stringResource(R.string.stop_recording)
+            RecordStatus.SaveRecordedLogs -> stringResource(R.string.saving_recorded_logs)
+          },
+          enabled = recordEnabled,
+          icon = {
             when (recordStatus) {
               RecordStatus.Idle -> {
                 Icon(Icons.Default.FiberManualRecord, contentDescription = null)
@@ -1444,6 +1434,88 @@ private fun AppBar(
                   strokeWidth = 2.dp,
                 )
               }
+            }
+          },
+          onClick = onClickRecord,
+        ),
+        LogcatToolbarAction.Clear to ToolbarActionSpec(
+          action = LogcatToolbarAction.Clear,
+          label = stringResource(R.string.clear),
+          enabled = true,
+          icon = { Icon(Icons.Default.Clear, contentDescription = null) },
+          onClick = onClickClear,
+        ),
+        LogcatToolbarAction.Filters to ToolbarActionSpec(
+          action = LogcatToolbarAction.Filters,
+          label = stringResource(R.string.filters),
+          enabled = true,
+          icon = { Icon(Icons.Default.FilterList, contentDescription = null) },
+          onClick = onClickFilter,
+        ),
+        LogcatToolbarAction.Save to ToolbarActionSpec(
+          action = LogcatToolbarAction.Save,
+          label = stringResource(R.string.save),
+          enabled = saveEnabled,
+          icon = {
+            if (saveLogsInProgress) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp,
+              )
+            } else {
+              Icon(Icons.Default.Save, contentDescription = null)
+            }
+          },
+          onClick = onClickSave,
+        ),
+        LogcatToolbarAction.SavedLogs to ToolbarActionSpec(
+          action = LogcatToolbarAction.SavedLogs,
+          label = stringResource(R.string.saved_logs),
+          enabled = true,
+          icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+          onClick = onClickSavedLogs,
+        ),
+        LogcatToolbarAction.DisplayOptions to ToolbarActionSpec(
+          action = LogcatToolbarAction.DisplayOptions,
+          label = stringResource(R.string.display_options),
+          enabled = true,
+          icon = { Icon(Icons.Default.DisplaySettings, contentDescription = null) },
+          onClick = onClickDisplayOptions,
+        ),
+        LogcatToolbarAction.RestartLogcat to ToolbarActionSpec(
+          action = LogcatToolbarAction.RestartLogcat,
+          label = stringResource(R.string.restart_logcat),
+          enabled = restartLogcatEnabled,
+          icon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
+          onClick = onClickRestartLogcat,
+        ),
+      )
+      // Read the persisted pinned set. The tolerant parser handles a null/malformed value by
+      // falling back to the default. Pinned specs render as icon buttons in this order; every
+      // customizable action not in the pinned set renders as an overflow row in enum declaration
+      // order.
+      val toolbarPref by rememberStringSharedPreference(
+        key = SettingsPrefKeys.Appearance.KEY_TOOLBAR_ACTIONS,
+        default = SettingsPrefKeys.Appearance.Default.TOOLBAR_ACTIONS,
+      )
+      val pinned = remember(toolbarPref) { parseToolbarActions(toolbarPref) }
+      val pinnedSet = pinned.toSet()
+      Row(
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+      ) {
+        pinned.forEach { action ->
+          val spec = specsByAction.getValue(action)
+          WithTooltip(
+            text = spec.label,
+          ) {
+            IconButton(
+              onClick = spec.onClick,
+              enabled = spec.enabled,
+              colors = IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              ),
+            ) {
+              spec.icon()
             }
           }
         }
@@ -1464,81 +1536,21 @@ private fun AppBar(
             expanded = showDropDownMenu,
             onDismissRequest = onDismissDropdownMenu,
           ) {
-            DropdownMenuItem(
-              leadingIcon = {
-                Icon(Icons.Default.DisplaySettings, contentDescription = null)
-              },
-              text = {
-                Text(
-                  text = stringResource(R.string.display_options),
-                )
-              },
-              onClick = onClickDisplayOptions,
-            )
-            DropdownMenuItem(
-              leadingIcon = {
-                Icon(Icons.Default.FilterList, contentDescription = null)
-              },
-              text = {
-                Text(
-                  text = stringResource(R.string.filters),
-                )
-              },
-              onClick = onClickFilter,
-            )
-            DropdownMenuItem(
-              leadingIcon = {
-                if (saveLogsInProgress) {
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp,
+            LogcatToolbarAction.entries.forEach { action ->
+              if (action in pinnedSet) return@forEach
+              val spec = specsByAction.getValue(action)
+              DropdownMenuItem(
+                leadingIcon = { spec.icon() },
+                text = {
+                  Text(
+                    text = spec.label,
                   )
-                } else {
-                  Icon(Icons.Default.Save, contentDescription = null)
-                }
-              },
-              text = {
-                Text(
-                  text = stringResource(R.string.save),
-                )
-              },
-              onClick = onClickSave,
-              enabled = saveEnabled,
-            )
-            DropdownMenuItem(
-              leadingIcon = {
-                Icon(Icons.Default.Folder, contentDescription = null)
-              },
-              text = {
-                Text(
-                  text = stringResource(R.string.saved_logs),
-                )
-              },
-              onClick = onClickSavedLogs,
-            )
-            DropdownMenuItem(
-              leadingIcon = {
-                Icon(Icons.Default.Clear, contentDescription = null)
-              },
-              text = {
-                Text(
-                  text = stringResource(R.string.clear),
-                )
-              },
-              onClick = onClickClear,
-            )
-            DropdownMenuItem(
-              leadingIcon = {
-                Icon(Icons.Default.RestartAlt, contentDescription = null)
-              },
-              text = {
-                Text(
-                  text = stringResource(R.string.restart_logcat),
-                )
-              },
-              onClick = onClickRestartLogcat,
-              enabled = restartLogcatEnabled,
-            )
+                },
+                onClick = { onDismissDropdownMenu(); spec.onClick() },
+                enabled = spec.enabled,
+              )
+            }
+            // Settings always renders in the overflow menu (it is not a customizable action).
             DropdownMenuItem(
               leadingIcon = {
                 Icon(Icons.Default.Settings, contentDescription = null)
@@ -1548,7 +1560,7 @@ private fun AppBar(
                   text = stringResource(R.string.settings),
                 )
               },
-              onClick = onClickSettings,
+              onClick = { onDismissDropdownMenu(); onClickSettings() },
             )
           }
         }

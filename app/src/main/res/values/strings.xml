@@ -19,6 +19,8 @@
   <string name="pref_cat_appearance">Appearance</string>
   <string name="pref_theme_title">Theme</string>
   <string name="pref_theme_black_theme">Super Dark Theme</string>
+  <string name="pref_appearance_toolbar_actions_title">Toolbar actions</string>
+  <string name="cannot_pin_more_than_4_actions">Cannot pin more than 4 actions</string>
   <string name="exit">Exit</string>
   <string name="search">Search</string>
   <string name="pause">Pause</string>
