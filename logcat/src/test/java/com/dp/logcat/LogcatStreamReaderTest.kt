@@ -218,6 +218,27 @@ class LogcatStreamReaderTest {
   }
 
   @Test
+  fun `entry that cannot be parsed does not end the stream`() {
+    // The message of the first entry has a blank line followed by a line starting with "[".
+    val input = entry("[ 01-15 12:00:00.000 1000:100:200 D/Tag ]", "items:\n\n[1, 2, 3]\ndone") +
+      entry("[ 01-15 12:00:01.000 1000:100:200 D/Tag ]", "second")
+
+    val logs = readerOf(input).use { it.asSequence().toList() }
+
+    assertEquals(listOf("items:", "second"), logs.map { it.msg })
+    assertEquals(listOf(0, 1), logs.map { it.id })
+  }
+
+  @Test
+  fun `only entries that cannot be parsed returns false`() {
+    val input = entry("[1, 2, 3]", "a") + entry("[]", "b")
+
+    readerOf(input).use { reader ->
+      assertFalse(reader.hasNext())
+    }
+  }
+
+  @Test
   fun `iterate using for-in loop`() {
     val input = entry("[ 01-15 12:00:00.000 1000:100:200 D/Tag ]", "first") +
       entry("[ 01-15 12:00:01.000 1000:100:200 D/Tag ]", "second")

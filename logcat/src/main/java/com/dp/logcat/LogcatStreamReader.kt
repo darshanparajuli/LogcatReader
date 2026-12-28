@@ -16,32 +16,41 @@ class LogcatStreamReader(inputStream: InputStream) : Iterator<Log>, Closeable {
     // Prevent reading and parsing the subsequent logs if we've already parsed one but have not
     // consumed it.
     if (log != null) return true
-    var metadata = reader.readLine()?.trim() ?: return false
+    while (true) {
+      val (metadata, msg) = readEntry() ?: return false
+      try {
+        log = Log.parse(id = id, metadata = metadata, msg = msg)
+        id += 1
+        return true
+      } catch (_: Exception) {
+        // Not a log entry, e.g. a message with a blank line followed by a line starting with "[".
+        // Skip it: returning false here would tell the caller that there are no more logs.
+        // Logger.debug(Logcat::class, "${e.message}: $metadata")
+      }
+    }
+  }
+
+  /** Reads up to the next blank line. Returns null at the end of the stream. */
+  private fun readEntry(): Pair<String, String>? {
+    msgBuffer.setLength(0)
+
+    var metadata = reader.readLine()?.trim() ?: return null
     while (!metadata.startsWith("[")) {
-      metadata = reader.readLine()?.trim() ?: return false
+      metadata = reader.readLine()?.trim() ?: return null
     }
 
-    var msg = reader.readLine() ?: return false
+    var msg = reader.readLine() ?: return null
     msgBuffer.append(msg)
 
-    msg = reader.readLine() ?: return false
+    msg = reader.readLine() ?: return null
     while (msg.isNotEmpty()) {
       msgBuffer.append("\n")
         .append(msg)
 
-      msg = reader.readLine() ?: return false
+      msg = reader.readLine() ?: return null
     }
 
-    return try {
-      log = Log.parse(id = id, metadata = metadata, msg = msgBuffer.toString())
-      id += 1
-      true
-    } catch (_: Exception) {
-      // Logger.debug(Logcat::class, "${e.message}: $metadata")
-      false
-    } finally {
-      msgBuffer.setLength(0)
-    }
+    return metadata to msgBuffer.toString()
   }
 
   override fun next(): Log {
