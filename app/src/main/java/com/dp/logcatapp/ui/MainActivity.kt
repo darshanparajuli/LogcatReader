@@ -16,6 +16,7 @@ import com.dp.logcatapp.services.LogcatService
 import com.dp.logcatapp.ui.screens.App
 import com.dp.logcatapp.ui.screens.ScreenKey
 import com.dp.logcatapp.ui.theme.LogcatReaderTheme
+import com.dp.logcatapp.util.RootPermission
 import com.dp.logcatapp.util.SettingsPrefKeys
 import com.dp.logcatapp.util.getDefaultSharedPreferences
 import com.dp.logcatapp.util.setKeepScreenOn
@@ -38,6 +39,16 @@ class MainActivity : ComponentActivity() {
 
     if (intent.shouldStopRecording()) {
       viewModel.sendStopRecordingSignal()
+    }
+
+    // Rooted devices can accept the "allow access to all device logs" prompt without user input,
+    // so log capture (and therefore the MCP server) works right away after every install.
+    RootPermission.bootstrapLogAccess(this)
+
+    // Keep log capture and the MCP server running while MCP is enabled, so AI tools can read logs
+    // without the device logs screen having to be opened first.
+    if (LogcatService.isMcpServerEnabled(this)) {
+      LogcatService.start(this)
     }
 
     val uri = intent.data

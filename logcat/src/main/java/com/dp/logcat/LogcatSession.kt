@@ -58,7 +58,10 @@ class LogcatSession(
     capacity = capacity,
     initialSize = 10_000,
   )
-  private var onNewLog: ((List<Log>) -> Unit)? = null
+  private val onNewLogCallbacks = mutableSetOf<(List<Log>) -> Unit>()
+
+  /** Notified with the unfiltered batch; see [unfilteredLogs]. */
+  private val onNewRawLogCallbacks = mutableSetOf<(List<Log>) -> Unit>()
   private val filters = mutableListOf<Filter>()
   private val exclusions = mutableListOf<Filter>()
   // }
@@ -98,15 +101,40 @@ class LogcatSession(
   val isRecording: Boolean get() = lock.withLock { record }
 
   val logs: Flow<List<Log>> = channelFlow {
+    // Multiple collectors are supported: the UI and the MCP server collect concurrently.
+    // Each collector registers its own callback, so one collector stopping must not
+    // silence the others.
+    val callback: (List<Log>) -> Unit = { logs -> trySend(logs) }
     withContext(Dispatchers.Default) {
       lock.withLock {
         trySend(allLogs.filtered())
-        onNewLog = ::trySend
+        onNewLogCallbacks += callback
       }
     }
     awaitClose {
       lock.withLock {
-        onNewLog = null
+        onNewLogCallbacks -= callback
+      }
+    }
+  }.buffer(capacity, onBufferOverflow = DROP_OLDEST)
+
+  /**
+   * Live log stream without the app's inclusion filters and exclusions applied.
+   *
+   * Consumers outside the log UI (the MCP server) must see every log the session reads:
+   * a search or filter active in the UI would otherwise silently hide logs from them.
+   */
+  val unfilteredLogs: Flow<List<Log>> = channelFlow {
+    val callback: (List<Log>) -> Unit = { logs -> trySend(logs) }
+    withContext(Dispatchers.Default) {
+      lock.withLock {
+        trySend(allLogs.toList())
+        onNewRawLogCallbacks += callback
+      }
+    }
+    awaitClose {
+      lock.withLock {
+        onNewRawLogCallbacks -= callback
       }
     }
   }.buffer(capacity, onBufferOverflow = DROP_OLDEST)
@@ -262,20 +290,25 @@ class LogcatSession(
 
   private fun pollOnce() {
     lock.withLock {
-      val filtered = synchronized(pendingLogsLock) {
-        allLogs += pendingLogs
-        val filtered = pendingLogs.filtered()
+      val batch = synchronized(pendingLogsLock) {
+        val raw = pendingLogs.toList()
+        allLogs += raw
         pendingLogs.clear()
-        filtered
+        raw
       }
+      val filtered = batch.filtered()
 
       // If recording is enabled, then add to record buffer.
       if (record) {
         recordBuffer += filtered
       }
 
+      if (batch.isNotEmpty()) {
+        onNewRawLogCallbacks.toList().forEach { it(batch) }
+      }
+
       if (filtered.isNotEmpty()) {
-        onNewLog?.invoke(filtered)
+        onNewLogCallbacks.toList().forEach { it(filtered) }
       }
     }
   }

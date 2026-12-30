@@ -47,6 +47,13 @@ android {
     disable 'MissingTranslation'
   }
 
+  testOptions {
+    unitTests {
+      // org.json / android.util.Log stubs would otherwise throw by default.
+      returnDefaultValues = true
+    }
+  }
+
   compileOptions {
     sourceCompatibility JavaVersion.VERSION_17
     targetCompatibility JavaVersion.VERSION_17
@@ -135,7 +142,12 @@ dependencies {
   // Optional - Integration with ViewModels
   implementation libs.lifecycle.viewmodel.compose
 
+  // MCP Server
+  implementation 'org.nanohttpd:nanohttpd:2.3.1'
+
   testImplementation libs.junit
+  // Real org.json implementation for local unit tests (the android.jar stub has none).
+  testImplementation 'org.json:json:20240303'
   androidTestImplementation libs.runner
   androidTestImplementation libs.espresso.core
 }

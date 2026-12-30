@@ -2037,8 +2037,9 @@ class DeviceLogsViewModel : ViewModel() {
 
   override fun onCleared() {
     serviceCleanup?.unbinder?.invoke()
-    // Do not stop the service if recording is active!
-    if (recordStatus.isIdle()) {
+    // Do not stop the service if recording is active, or while the MCP log server is running:
+    // AI tools must keep receiving logs after the log screen is closed.
+    if (recordStatus.isIdle() && logcatService.value?.isMcpServerRunning != true) {
       // In cases where the app is closed and opened really quickly, `onCleared` gets called on the
       // outgoing instance of this VM _after_ new VM has been instantiated, which leads to
       // LogcatService ultimately getting stopped. To work around this, we check to see if the

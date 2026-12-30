@@ -49,11 +49,18 @@ class LogcatService : BaseService() {
 
   private val restartTrigger = Channel<Unit>(capacity = 1, onBufferOverflow = DROP_OLDEST)
 
+  private var mcpServer: McpLogServer? = null
+
+  /** True while the MCP log server is listening. */
+  val isMcpServerRunning: Boolean get() = mcpServer?.isRunning == true
+
   override fun onCreate() {
     super.onCreate()
     if (Build.VERSION.SDK_INT >= 26) {
       createNotificationChannel()
     }
+
+    startMcpServer()
 
     lifecycleScope.launch {
       startNewLogcatSession()
@@ -75,9 +82,139 @@ class LogcatService : BaseService() {
     val logcatSession = newLogcatSession()
     if (logcatSession.start()) {
       _logcatSession.value = LogcatSessionStatus.Started(logcatSession)
+      McpRuntime.setSession(active = true, paused = logcatSession.isPaused)
+      mcpServer?.setLogcatSession(logcatSession)
     } else {
       _logcatSession.value = LogcatSessionStatus.FailedToStart
+      McpRuntime.setSession(active = false, paused = false)
     }
+  }
+
+  private fun mcpPrefs(): Triple<Boolean, Int, Boolean> {
+    val prefs = getDefaultSharedPreferences()
+    return Triple(
+      prefs.getBoolean(SettingsPrefKeys.Mcp.KEY_ENABLED, SettingsPrefKeys.Mcp.Default.ENABLED),
+      prefs.getInt(SettingsPrefKeys.Mcp.KEY_PORT, SettingsPrefKeys.Mcp.Default.PORT),
+      prefs.getBoolean(
+        SettingsPrefKeys.Mcp.KEY_LAN_ACCESS,
+        SettingsPrefKeys.Mcp.Default.LAN_ACCESS,
+      ),
+    )
+  }
+
+  private fun startMcpServer() {
+    stopMcpServer()
+    val (enabled, port, lanAccess) = mcpPrefs()
+    val bindAddress =
+      if (lanAccess) MCP_ALL_INTERFACES_ADDRESS else MCP_LOOPBACK_ADDRESS
+
+    if (!enabled) {
+      McpRuntime.setServer(
+        enabled = false,
+        running = false,
+        port = port,
+        bindAddress = bindAddress,
+        lanAccess = lanAccess,
+      )
+      com.dp.logger.Logger.debug(LogcatService::class, "MCP server disabled in settings")
+      // The keep-alive overlay is independent of the MCP server and still has to follow its pref.
+      syncFloatingWindow()
+      return
+    }
+
+    // A stale session collector may still be attached from a previous server instance.
+    val server = McpLogServer(
+      port = port,
+      bindAddress = bindAddress,
+      lanAccess = lanAccess,
+      infoProvider = AndroidMcpInfoProvider(this),
+    )
+    val started = server.startServer()
+    if (started) {
+      // Attach the session that is already running, so enabling MCP from settings works
+      // without waiting for the next logcat restart.
+      server.setLogcatSession(_logcatSession.value?.sessionOrNull)
+      mcpServer = server
+      McpRuntime.recentLogsProvider = { limit -> server.recentLogLines(limit) }
+      McpRuntime.setServer(
+        enabled = true,
+        running = true,
+        port = port,
+        bindAddress = bindAddress,
+        lanAccess = lanAccess,
+      )
+      com.dp.logger.Logger.debug(
+        LogcatService::class,
+        "MCP server listening on $bindAddress:$port (LAN=$lanAccess)",
+      )
+    } else {
+      server.stopServer()
+      McpRuntime.setServer(
+        enabled = true,
+        running = false,
+        port = port,
+        bindAddress = bindAddress,
+        lanAccess = lanAccess,
+        error = server.startError ?: "failed to listen on port $port",
+      )
+      com.dp.logger.Logger.error(
+        LogcatService::class,
+        "MCP server failed to start on $bindAddress:$port: ${server.startError}",
+      )
+    }
+
+    syncFloatingWindow()
+  }
+
+  /**
+   * Starts or stops the invisible keep-alive overlay so it matches its preference.
+   *
+   * When the overlay permission is missing the device is asked to grant it with root first
+   * (off the main thread, because `su` may wait for a prompt); only when that fails does the
+   * preference get reset so nothing unfulfillable stays behind.
+   */
+  private fun syncFloatingWindow() {
+    val prefs = getDefaultSharedPreferences()
+    val floatingEnabled =
+      prefs.getBoolean(
+        SettingsPrefKeys.Mcp.KEY_FLOATING_WINDOW,
+        SettingsPrefKeys.Mcp.Default.FLOATING_WINDOW,
+      )
+    if (!floatingEnabled) {
+      FloatingWindowService.stop(this)
+      return
+    }
+    if (android.provider.Settings.canDrawOverlays(this)) {
+      FloatingWindowService.start(this)
+      return
+    }
+    val context = this
+    Thread {
+      if (com.dp.logcatapp.util.ensureOverlayPermissionBlocking(context)) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+          FloatingWindowService.start(context)
+        }
+      } else {
+        prefs.edit {
+          putBoolean(SettingsPrefKeys.Mcp.KEY_FLOATING_WINDOW, false)
+        }
+      }
+    }.start()
+  }
+
+  private fun stopMcpServer() {
+    val server = mcpServer ?: return
+    mcpServer = null
+    McpRuntime.recentLogsProvider = null
+    server.stopServer()
+    val (enabled, port, lanAccess) = mcpPrefs()
+    McpRuntime.setServer(
+      enabled = enabled,
+      running = false,
+      port = port,
+      bindAddress = if (lanAccess) MCP_ALL_INTERFACES_ADDRESS else MCP_LOOPBACK_ADDRESS,
+      lanAccess = lanAccess,
+    )
   }
 
   override fun onPreRegisterSharedPreferenceChangeListener() {
@@ -189,6 +326,9 @@ class LogcatService : BaseService() {
 
   override fun onDestroy() {
     super.onDestroy()
+    stopMcpServer()
+    FloatingWindowService.stop(this)
+    McpRuntime.reset()
     _logcatSession.update { status ->
       status?.sessionOrNull?.stop()
       null
@@ -216,6 +356,23 @@ class LogcatService : BaseService() {
       SettingsPrefKeys.Logcat.KEY_MAX_LOGS -> {
         restartTrigger.trySend(Unit)
       }
+      SettingsPrefKeys.Mcp.KEY_ENABLED,
+      SettingsPrefKeys.Mcp.KEY_PORT,
+      SettingsPrefKeys.Mcp.KEY_LAN_ACCESS -> {
+        val enabled = sharedPreferences.getBoolean(
+          SettingsPrefKeys.Mcp.KEY_ENABLED,
+          SettingsPrefKeys.Mcp.Default.ENABLED
+        )
+        if (enabled) {
+          // startMcpServer() stops the previous instance first, so one branch covers
+          // enable, port changes and bind-mode changes.
+          startMcpServer()
+        } else {
+          stopMcpServer()
+          syncFloatingWindow()
+        }
+      }
+      SettingsPrefKeys.Mcp.KEY_FLOATING_WINDOW -> syncFloatingWindow()
     }
   }
 
@@ -258,6 +415,30 @@ class LogcatService : BaseService() {
   companion object {
     private const val NOTIFICATION_CHANNEL = "logcat_channel_01"
     private const val NOTIFICATION_ID = 1
+
+    fun getMcpServerPort(context: Context): Int {
+      return try {
+        val prefs = context.getDefaultSharedPreferences()
+        prefs.getInt(
+          SettingsPrefKeys.Mcp.KEY_PORT,
+          SettingsPrefKeys.Mcp.Default.PORT
+        )
+      } catch (e: Exception) {
+        SettingsPrefKeys.Mcp.Default.PORT
+      }
+    }
+
+    fun isMcpServerEnabled(context: Context): Boolean {
+      return try {
+        val prefs = context.getDefaultSharedPreferences()
+        prefs.getBoolean(
+          SettingsPrefKeys.Mcp.KEY_ENABLED,
+          SettingsPrefKeys.Mcp.Default.ENABLED
+        )
+      } catch (e: Exception) {
+        false
+      }
+    }
 
     fun start(context: Context) {
       val intent = Intent(context, LogcatService::class.java)
