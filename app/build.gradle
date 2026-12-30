@@ -16,8 +16,8 @@ android {
     compileSdk = 36
     targetSdkVersion 36
     minSdkVersion 23
-    versionCode 48
-    versionName "2.6.1"
+    versionCode 49
+    versionName "2.7.0"
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
   }
@@ -45,6 +45,13 @@ android {
   lintOptions {
     abortOnError = false
     disable 'MissingTranslation'
+  }
+
+  testOptions {
+    unitTests {
+      // org.json / android.util.Log stubs would otherwise throw by default.
+      returnDefaultValues = true
+    }
   }
 
   compileOptions {
@@ -135,7 +142,12 @@ dependencies {
   // Optional - Integration with ViewModels
   implementation libs.lifecycle.viewmodel.compose
 
+  // MCP Server
+  implementation 'org.nanohttpd:nanohttpd:2.3.1'
+
   testImplementation libs.junit
+  // Real org.json implementation for local unit tests (the android.jar stub has none).
+  testImplementation 'org.json:json:20240303'
   androidTestImplementation libs.runner
   androidTestImplementation libs.espresso.core
 }

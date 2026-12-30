@@ -54,4 +54,20 @@ object SettingsPrefKeys {
       }
     }
   }
+
+  object Mcp {
+    const val KEY_ENABLED = "pref_key_mcp_enabled"
+    const val KEY_PORT = "pref_key_mcp_port"
+    const val KEY_LAN_ACCESS = "pref_key_mcp_lan_access"
+    const val KEY_FLOATING_WINDOW = "pref_key_mcp_floating_window"
+    const val KEY_FLOATING_X = "pref_key_mcp_floating_x"
+    const val KEY_FLOATING_Y = "pref_key_mcp_floating_y"
+
+    object Default {
+      const val ENABLED = false
+      const val PORT = 8765
+      const val LAN_ACCESS = false
+      const val FLOATING_WINDOW = false
+    }
+  }
 }

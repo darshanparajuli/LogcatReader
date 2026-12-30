@@ -8,3 +8,5 @@
 /.idea
 keystore.properties
 /.kotlin
+app/release.keystore
+

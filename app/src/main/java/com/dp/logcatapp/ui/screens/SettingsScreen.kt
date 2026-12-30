@@ -1,16 +1,22 @@
 package com.dp.logcatapp.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -28,7 +34,9 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Style
@@ -54,10 +62,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,14 +99,19 @@ import com.dp.logcatapp.ui.screens.Preference.SectionName
 import com.dp.logcatapp.ui.theme.AppTypography
 import com.dp.logcatapp.ui.theme.Shapes
 import com.dp.logcatapp.ui.theme.isDynamicThemeAvailable
+import com.dp.logcatapp.services.FloatingWindowService
+import com.dp.logcatapp.services.McpRuntime
 import com.dp.logcatapp.util.SettingsPrefKeys
+import com.dp.logcatapp.util.ensureOverlayPermission
 import com.dp.logcatapp.util.isReadLogsPermissionGranted
 import com.dp.logcatapp.util.rememberBooleanSharedPreference
 import com.dp.logcatapp.util.rememberIntSharedPreference
 import com.dp.logcatapp.util.rememberStringSetSharedPreference
 import com.dp.logcatapp.util.rememberStringSharedPreference
 import com.dp.logcatapp.util.showToast
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.net.NetworkInterface
 
 private const val REPO_URL = "https://github.com/darshanparajuli/LogcatReader"
 private const val PLAY_URL = "https://play.google.com/store/apps/details?id=%s"
@@ -257,6 +272,62 @@ fun SettingsScreen(
                 ),
             )
             PreferenceType.SaveLocation -> SaveLocation(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpEnabled -> McpEnabled(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpPort -> McpPort(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpLanAccess -> McpLanAccess(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpCopyUrl -> McpCopyUrl(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpFloatingWindow -> McpFloatingWindow(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpHelp -> McpHelp(
+              modifier = Modifier
+                .windowInsetsPadding(
+                  WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal,
+                  )
+                ),
+            )
+            PreferenceType.McpShowLogs -> McpShowLogs(
               modifier = Modifier
                 .windowInsetsPadding(
                   WindowInsets.safeDrawing.only(
@@ -693,6 +764,348 @@ private fun SaveLocation(
   }
 }
 
+private fun getDeviceIpAddress(): String {
+  try {
+    val interfaces = NetworkInterface.getNetworkInterfaces()
+    while (interfaces.hasMoreElements()) {
+      val networkInterface = interfaces.nextElement()
+      if (networkInterface.isLoopback || !networkInterface.isUp) continue
+      for (address in networkInterface.inetAddresses) {
+        if (!address.isLoopbackAddress && address is java.net.Inet4Address) {
+          return address.hostAddress ?: "unknown"
+        }
+      }
+    }
+  } catch (_: Exception) {
+  }
+  return "unknown"
+}
+
+@Composable
+private fun McpEnabled(
+  modifier: Modifier = Modifier,
+) {
+  var enabled by rememberBooleanSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_ENABLED,
+    default = SettingsPrefKeys.Mcp.Default.ENABLED,
+  )
+  val port by rememberIntSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_PORT,
+    default = SettingsPrefKeys.Mcp.Default.PORT,
+  )
+  val lanAccess by rememberBooleanSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_LAN_ACCESS,
+    default = SettingsPrefKeys.Mcp.Default.LAN_ACCESS,
+  )
+  val mcpState by McpRuntime.state.collectAsState()
+  val ipAddress = remember { getDeviceIpAddress() }
+  val statusText = when {
+    !enabled -> stringResource(R.string.mcp_status_disabled)
+    mcpState.error != null -> stringResource(R.string.mcp_status_error, mcpState.error.orEmpty())
+    mcpState.running -> stringResource(R.string.mcp_status_running, mcpState.port)
+    else -> stringResource(R.string.mcp_status_stopped)
+  }
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable { enabled = !enabled },
+    leadingContent = {
+      Icon(Icons.Default.NetworkCheck, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_enable))
+    },
+    supportingContent = {
+      val localUrl = "http://127.0.0.1:$port"
+      val lanUrl = "http://$ipAddress:$port"
+      Text(
+        text = if (enabled) {
+          val lanLine = if (lanAccess) "\nLAN: $lanUrl/mcp" else ""
+          "$statusText\n${stringResource(R.string.pref_mcp_enable_desc)}" +
+            "\nLocal: $localUrl/mcp$lanLine\nWeb UI: $localUrl/"
+        } else {
+          stringResource(R.string.pref_mcp_enable_desc)
+        },
+        style = MaterialTheme.typography.bodySmall,
+      )
+    },
+    trailingContent = {
+      Switch(
+        checked = enabled,
+        onCheckedChange = null,
+      )
+    },
+  )
+}
+
+@Composable
+private fun McpPort(
+  modifier: Modifier = Modifier,
+) {
+  var port by rememberIntSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_PORT,
+    default = SettingsPrefKeys.Mcp.Default.PORT,
+  )
+  var showEditDialog by remember { mutableStateOf(false) }
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable { showEditDialog = true },
+    leadingContent = {
+      Icon(Icons.Default.Code, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_port))
+    },
+    supportingContent = {
+      Text(
+        text = stringResource(R.string.pref_mcp_port_desc),
+        style = MaterialTheme.typography.bodySmall,
+      )
+    },
+    trailingContent = {
+      Text(
+        text = port.toString(),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.primary,
+      )
+    },
+  )
+  if (showEditDialog) {
+    val context = LocalContext.current
+    InputDialog(
+      label = stringResource(R.string.pref_mcp_port),
+      initialValue = port.toString(),
+      onDismiss = { showEditDialog = false },
+      keyboardType = KeyboardType.Number,
+      onOk = { newValue ->
+        val parsed = newValue.toIntOrNull()
+        if (parsed == null || parsed < 1024 || parsed > 65535) {
+          context.showToast(context.getString(R.string.mcp_port_error))
+        } else {
+          showEditDialog = false
+          port = parsed
+        }
+      },
+    )
+  }
+}
+
+@Composable
+private fun McpLanAccess(
+  modifier: Modifier = Modifier,
+) {
+  var lanAccess by rememberBooleanSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_LAN_ACCESS,
+    default = SettingsPrefKeys.Mcp.Default.LAN_ACCESS,
+  )
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable { lanAccess = !lanAccess },
+    leadingContent = {
+      Icon(Icons.Default.Share, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_lan_access))
+    },
+    supportingContent = {
+      Text(
+        text = stringResource(R.string.pref_mcp_lan_access_desc),
+        style = MaterialTheme.typography.bodySmall,
+      )
+    },
+    trailingContent = {
+      Switch(
+        checked = lanAccess,
+        onCheckedChange = { lanAccess = it },
+      )
+    },
+  )
+}
+
+@Composable
+private fun McpCopyUrl(
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val port by rememberIntSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_PORT,
+    default = SettingsPrefKeys.Mcp.Default.PORT,
+  )
+  val copiedText = stringResource(R.string.mcp_url_copied)
+  val url = "http://127.0.0.1:$port/mcp"
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("MCP endpoint", url))
+        context.showToast(copiedText)
+      },
+    leadingContent = {
+      Icon(Icons.Default.Code, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_copy_url))
+    },
+    supportingContent = {
+      Text(text = url, style = MaterialTheme.typography.bodySmall)
+    },
+    trailingContent = {
+      Icon(
+        imageVector = Icons.Default.Share,
+        contentDescription = stringResource(R.string.pref_mcp_copy_url),
+        tint = MaterialTheme.colorScheme.primary,
+      )
+    },
+  )
+}
+
+@Composable
+private fun McpFloatingWindow(
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var enabled by rememberBooleanSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_FLOATING_WINDOW,
+    default = SettingsPrefKeys.Mcp.Default.FLOATING_WINDOW,
+  )
+  val needPermission = stringResource(R.string.pref_mcp_floating_window_need_permission)
+  val applyEnabled: (Boolean) -> Unit = { desired ->
+    if (!desired) {
+      enabled = false
+      FloatingWindowService.stop(context)
+    } else if (android.provider.Settings.canDrawOverlays(context)) {
+      enabled = true
+      FloatingWindowService.start(context)
+    } else {
+      // Missing permission: try to grant it with root first, so the system dialog does not have
+      // to be accepted again on every start. Only fall back to the settings screen if that fails.
+      scope.launch {
+        if (ensureOverlayPermission(context)) {
+          enabled = true
+          FloatingWindowService.start(context)
+        } else {
+          context.showToast(needPermission)
+          val intent = Intent(
+            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            android.net.Uri.parse("package:${context.packageName}")
+          )
+          context.startActivity(intent)
+        }
+      }
+    }
+  }
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable { applyEnabled(!enabled) },
+    leadingContent = {
+      Icon(Icons.Default.Visibility, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_floating_window))
+    },
+    supportingContent = {
+      Text(
+        text = stringResource(R.string.pref_mcp_floating_window_desc),
+        style = MaterialTheme.typography.bodySmall,
+      )
+    },
+    trailingContent = {
+      Switch(
+        checked = enabled,
+        onCheckedChange = { checked ->
+          if (checked != enabled) applyEnabled(checked)
+        },
+      )
+    },
+  )
+}
+
+
+@Composable
+private fun McpShowLogs(
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable {
+        if (android.provider.Settings.canDrawOverlays(context)) {
+          FloatingWindowService.showLogs(context)
+        } else {
+          context.showToast(context.getString(R.string.pref_mcp_floating_window_need_permission))
+        }
+      },
+    leadingContent = {
+      Icon(Icons.Default.Poll, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_show_logs))
+    },
+    supportingContent = {
+      Text(
+        text = stringResource(R.string.pref_mcp_show_logs_desc),
+        style = MaterialTheme.typography.bodySmall,
+      )
+    },
+    trailingContent = {
+      Icon(Icons.Default.Share, contentDescription = null)
+    },
+  )
+}
+
+@Composable
+private fun McpHelp(
+  modifier: Modifier = Modifier,
+) {
+  var showDialog by remember { mutableStateOf(false) }
+  val port by rememberIntSharedPreference(
+    key = SettingsPrefKeys.Mcp.KEY_PORT,
+    default = SettingsPrefKeys.Mcp.Default.PORT,
+  )
+  ListItem(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable { showDialog = true },
+    leadingContent = {
+      Icon(Icons.Default.Info, contentDescription = null)
+    },
+    headlineContent = {
+      Text(stringResource(R.string.pref_mcp_help))
+    },
+    supportingContent = {
+      Text(
+        text = stringResource(R.string.pref_mcp_help_desc),
+        style = MaterialTheme.typography.bodySmall,
+      )
+    },
+    trailingContent = {
+      Icon(Icons.Default.Share, contentDescription = null)
+    },
+  )
+  if (showDialog) {
+    Dialog(
+      onDismissRequest = { showDialog = false },
+      title = stringResource(R.string.mcp_help_title),
+      primaryButton = DialogButton(
+        text = stringResource(android.R.string.ok),
+        onClick = { showDialog = false },
+      ),
+      content = {
+        Text(
+          text = stringResource(R.string.mcp_help_body, port, port, port, port),
+          style = MaterialTheme.typography.bodySmall,
+        )
+      },
+    )
+  }
+}
+
 @Composable
 private fun GithubRepoInfo(
   modifier: Modifier = Modifier,
@@ -924,6 +1337,15 @@ private val settingRows = listOfNotNull(
   PreferenceRow(PreferenceType.MaxLogs),
   PreferenceRow(PreferenceType.SaveLocation),
   SectionDivider,
+  SectionName(R.string.pref_cat_mcp),
+  PreferenceRow(PreferenceType.McpEnabled),
+  PreferenceRow(PreferenceType.McpPort),
+  PreferenceRow(PreferenceType.McpLanAccess),
+  PreferenceRow(PreferenceType.McpCopyUrl),
+  PreferenceRow(PreferenceType.McpFloatingWindow),
+  PreferenceRow(PreferenceType.McpShowLogs),
+  PreferenceRow(PreferenceType.McpHelp),
+  SectionDivider,
   SectionName(R.string.about),
   PreferenceRow(PreferenceType.GithubRepoInfo),
   PreferenceRow(PreferenceType.AppInfo),
@@ -938,6 +1360,13 @@ private enum class PreferenceType {
   Buffers,
   MaxLogs,
   SaveLocation,
+  McpEnabled,
+  McpPort,
+  McpLanAccess,
+  McpCopyUrl,
+  McpFloatingWindow,
+  McpShowLogs,
+  McpHelp,
   GithubRepoInfo,
   AppInfo,
   ;

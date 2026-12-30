@@ -22,5 +22,12 @@
 
 -keep public class android.support.v7.preference.Preference { *; }
 -keep public class * extends android.support.v7.preference.Preference { *; }
+
+# NanoHTTPD
+-keep class fi.iki.elonen.** { *; }
+
+# MCP Server
+-keep class com.dp.logcatapp.services.McpLogServer { *; }
+
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable

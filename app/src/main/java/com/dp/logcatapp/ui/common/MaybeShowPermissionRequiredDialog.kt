@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.dp.logcatapp.BuildConfig
 import com.dp.logcatapp.R
 import com.dp.logcatapp.services.LogcatService
-import com.dp.logcatapp.util.SuCommander
+import com.dp.logcatapp.util.RootPermission
 import com.dp.logcatapp.util.isReadLogsPermissionGranted
 import com.dp.logcatapp.util.rememberBooleanSharedPreference
 import com.dp.logcatapp.util.showToast
@@ -49,16 +50,35 @@ fun MaybeShowPermissionRequiredDialog(
   onDismissed: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
-  val permissionGranted = remember(context) {
+  val initiallyGranted = remember(context) {
     context.isReadLogsPermissionGranted()
   }
-  var showPermissionRequiredDialog by remember(permissionGranted, forceShow) {
-    mutableStateOf(!permissionGranted || forceShow)
+  var permissionGranted by remember(initiallyGranted, forceShow) {
+    mutableStateOf(initiallyGranted)
   }
+  var showPermissionRequiredDialog by remember(initiallyGranted, forceShow) {
+    mutableStateOf(forceShow)
+  }
+  var showAttemptingRootGrantDialog by remember { mutableStateOf(false) }
   var showAskingForRootPermissionDialog by remember { mutableStateOf(false) }
   var showRestartAppDialog by remember { mutableStateOf(false) }
   var showManualMethodDialog by remember { mutableStateOf(false) }
   val coroutineScope = rememberCoroutineScope()
+
+  // Accept the system log-access prompt through root instead of asking the user on every install.
+  LaunchedEffect(initiallyGranted, forceShow) {
+    if (initiallyGranted) return@LaunchedEffect
+    val hasRoot = withContext(Dispatchers.IO) { RootPermission.hasRoot() }
+    if (!hasRoot) {
+      showPermissionRequiredDialog = true
+      return@LaunchedEffect
+    }
+    showAttemptingRootGrantDialog = true
+    val granted = withContext(Dispatchers.IO) { RootPermission.grantReadLogsBlocking(context) }
+    showAttemptingRootGrantDialog = false
+    permissionGranted = granted
+    showPermissionRequiredDialog = !granted
+  }
 
   if (showPermissionRequiredDialog) {
     val failMessage = stringResource(R.string.fail)
@@ -84,7 +104,7 @@ fun MaybeShowPermissionRequiredDialog(
           showPermissionRequiredDialog = false
           showAskingForRootPermissionDialog = true
           coroutineScope.launch {
-            val result = grantPermissionWithRoot()
+            val result = grantPermissionWithRoot(context)
             showAskingForRootPermissionDialog = false
             if (result) {
               showRestartAppDialog = true
@@ -123,6 +143,21 @@ fun MaybeShowPermissionRequiredDialog(
         )
       )
     }
+  }
+
+  if (showAttemptingRootGrantDialog) {
+    Dialog(
+      onDismissRequest = {},
+      icon = {
+        CircularProgressIndicator(
+          modifier = Modifier.size(24.dp),
+          strokeWidth = 2.dp,
+        )
+      },
+      content = {
+        Text(stringResource(R.string.asking_permission_for_root_access))
+      }
+    )
   }
 
   if (showAskingForRootPermissionDialog) {
@@ -212,9 +247,8 @@ fun MaybeShowPermissionRequiredDialog(
   }
 }
 
-private suspend fun grantPermissionWithRoot(): Boolean {
+private suspend fun grantPermissionWithRoot(context: Context): Boolean {
   return withContext(Dispatchers.IO) {
-    val cmd = "pm grant ${BuildConfig.APPLICATION_ID} ${Manifest.permission.READ_LOGS}"
-    SuCommander(cmd).run()
+    RootPermission.grantReadLogsBlocking(context)
   }
 }
